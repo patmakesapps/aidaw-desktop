@@ -29,6 +29,7 @@ target_sources(AIDAW PRIVATE
     apps/AIDAW/Source/app/MainWindow.cpp
 
     # ---- Audio Engine ----
+    apps/AIDAW/Source/audio/MasterBusSource.h
     apps/AIDAW/Source/audio/MetronomeSource.h
     apps/AIDAW/Source/audio/MetronomeSource.cpp
     apps/AIDAW/Source/audio/TimelineAudioSource.h
@@ -88,6 +89,7 @@ target_sources(AIDAW PRIVATE
 
     # ---- Mixer ----
     apps/AIDAW/Source/ui/mixer/MixerComponent.h
+    apps/AIDAW/Source/ui/mixer/MixerComponent.cpp
 )
 
 target_compile_definitions(AIDAW PRIVATE

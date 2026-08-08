@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 
 #include "app/MainWindow.h"
+#include "audio/MasterBusSource.h"
 #include "audio/MetronomeSource.h"
 
 class AIDAWApplication : public juce::JUCEApplication
@@ -18,9 +19,9 @@ public:
        #endif
 
         deviceManager.initialise (0, 2, nullptr, true);
-        player.setSource (&mixer);
+        player.setSource (&masterBus);
         deviceManager.addAudioCallback (&player);
-        mainWindow = std::make_unique<aidaw::MainWindow> (mixer, metronome);
+        mainWindow = std::make_unique<aidaw::MainWindow> (mixer, masterBus, metronome);
     }
 
     void shutdown() override
@@ -40,6 +41,7 @@ private:
     juce::AudioDeviceManager deviceManager;
     juce::AudioSourcePlayer player;
     juce::MixerAudioSource mixer;
+    aidaw::MasterBusSource masterBus { mixer };
     aidaw::MetronomeSource metronome;
 
     std::unique_ptr<aidaw::MainWindow> mainWindow;

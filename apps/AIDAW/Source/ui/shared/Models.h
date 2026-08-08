@@ -38,6 +38,12 @@ struct TrackModel {
     juce::String id;
     juce::String name = "Audio";
     std::vector<ClipModel> clips;
+
+    // Mixer strip state — read live by the audio engine each block.
+    double gainDb = 0.0;
+    double pan = 0.0;      // -1 .. +1, equal-power
+    bool muted = false;
+    bool soloed = false;
 };
 
 enum class ArrangerTool { Pointer, Slice, Resize, Zoom };

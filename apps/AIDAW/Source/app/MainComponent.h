@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 
 #include "../audio/EddieSynth.h"
+#include "../audio/MasterBusSource.h"
 #include "../audio/MetronomeSource.h"
 #include "../audio/TimelineAudioSource.h"
 #include "../ui/arranger/Arranger.h"
@@ -24,7 +25,7 @@ class MainComponent : public juce::Component,
                       private juce::Timer
 {
 public:
-    MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metro);
+    MainComponent (juce::MixerAudioSource& mix, MasterBusSource& master, MetronomeSource& metro);
     ~MainComponent() override;
 
     void paint (juce::Graphics& g) override;
@@ -59,6 +60,7 @@ private:
     EddieSynthPanel eddiePanel;
 
     juce::MixerAudioSource& mixer;
+    MasterBusSource& masterBus;
     MetronomeSource& metronome;
     TimelineAudioSource timeline;
     EddieSynthAudioSource eddie;

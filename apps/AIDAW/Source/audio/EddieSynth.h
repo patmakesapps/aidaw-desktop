@@ -204,6 +204,14 @@ public:
     int readScope (float* dest, int maxSamples) const;
     float getOutputLevel() const { return outputLevel.load(); }
 
+    // Mixer channel strip (independent of the synth patch's own outputGain).
+    void setChannelGainDb (float db)   { channelGainDb.store (juce::jlimit (-60.0f, 12.0f, db)); }
+    float getChannelGainDb() const     { return channelGainDb.load(); }
+    void setChannelPan (float pan)     { channelPan.store (juce::jlimit (-1.0f, 1.0f, pan)); }
+    float getChannelPan() const        { return channelPan.load(); }
+    void setChannelMuted (bool muted)  { channelMuted.store (muted); }
+    bool getChannelMuted() const       { return channelMuted.load(); }
+
 private:
     struct PreviewVoice
     {
@@ -279,6 +287,12 @@ private:
     // so live/preview filter-envelope timing runs on this clock instead.
     std::atomic<int64> renderClock { 0 };
     std::atomic<bool> fEnvUseRenderClock { false };
+
+    // Mixer channel strip state
+    std::atomic<float> channelGainDb { 0.0f };
+    std::atomic<float> channelPan { 0.0f };
+    std::atomic<bool> channelMuted { false };
+    float lastChannelGain[2] { 1.0f, 1.0f };
 
     // Scope ring buffer (mono). Torn reads are fine — it's only a visualizer.
     static constexpr int scopeSize = 2048; // power of two

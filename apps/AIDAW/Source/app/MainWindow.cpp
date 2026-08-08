@@ -5,13 +5,13 @@
 namespace aidaw
 {
 
-MainWindow::MainWindow (juce::MixerAudioSource& mix, MetronomeSource& metro)
+MainWindow::MainWindow (juce::MixerAudioSource& mix, MasterBusSource& master, MetronomeSource& metro)
     : juce::DocumentWindow ("AIDAW", juce::Colours::black, 0)
 {
     setUsingNativeTitleBar (false);
     setTitleBarHeight (0);
     setResizable (true, true);
-    setContentOwned (new MainComponent (mix, metro), true);
+    setContentOwned (new MainComponent (mix, master, metro), true);
 
     setBounds (juce::Desktop::getInstance().getDisplays().getPrimaryDisplay()->userArea);
     setVisible (true);

@@ -508,6 +508,25 @@ void EddieSynthAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInf
     renderLiveVoices (info);
     processPostEffects (info, renderSettings, activeKey);
     softLimitBuffer (info);
+
+    // Mixer channel strip: gain + equal-power pan (ramped to avoid zipper noise).
+    {
+        const float baseGain = channelMuted.load()
+            ? 0.0f
+            : juce::Decibels::decibelsToGain (channelGainDb.load(), -60.0f);
+        const float pan = channelPan.load();
+        const float panAngle = (pan + 1.0f) * 0.25f * juce::MathConstants<float>::pi;
+        const float targets[2] = { baseGain * std::cos (panAngle) * juce::MathConstants<float>::sqrt2,
+                                   baseGain * std::sin (panAngle) * juce::MathConstants<float>::sqrt2 };
+
+        for (int ch = 0; ch < juce::jmin (2, info.buffer->getNumChannels()); ++ch)
+        {
+            info.buffer->applyGainRamp (ch, info.startSample, info.numSamples,
+                                        lastChannelGain[ch], targets[ch]);
+            lastChannelGain[ch] = targets[ch];
+        }
+    }
+
     writeScope (info);
     renderClock.fetch_add (info.numSamples);
 }

@@ -69,12 +69,17 @@ void TimelineAudioSource::releaseResources()
     resampleRatios.clear();
     clipGains.clear();
     pitchStates.clear();
+    clipTrackIndices.clear();
     scratch.setSize (0, 0);
 }
 
 void TimelineAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInfo& info)
 {
     info.clearActiveBufferRegion();
+
+    // Meters fall whether or not we are playing.
+    for (auto& peak : trackPeaks)
+        peak.store (peak.load() * 0.82f);
 
     if (deviceSampleRate <= 0.0 || ! playing.load())
         return;
@@ -92,10 +97,22 @@ void TimelineAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInfo&
     const int64 blockStart = playheadSamples.load();
     const int64 blockEnd = blockStart + info.numSamples;
 
+    bool anySolo = false;
+    for (const auto& track : tracks)
+        anySolo = anySolo || track.soloed;
+
     for (size_t i = 0; i < sources.size(); ++i)
     {
         auto* model = clipModels[i];
         if (model->muted)
+            continue;
+
+        const int trackIndex = clipTrackIndices[i];
+        if (trackIndex >= (int) tracks.size())
+            continue;
+
+        const auto& trackMix = tracks[(size_t) trackIndex];
+        if (trackMix.muted || (anySolo && ! trackMix.soloed))
             continue;
 
         const double secPerBeat = 60.0 / juce::jmax (1.0, bpmRef);
@@ -130,15 +147,30 @@ void TimelineAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInfo&
             && model->stretchMode == ClipModel::StretchMode::Stretch)
             processPitchShift (scratch, segLen, model->pitchSemitones, pitchStates[i]);
 
-        const float gain = clipGains[i];
+        const float gain = clipGains[i]
+                         * juce::Decibels::decibelsToGain ((float) trackMix.gainDb, -60.0f);
         if (std::abs (gain - 1.0f) > 0.0001f)
             scratch.applyGain (0, segLen, gain);
+
+        // Track meter taps the post-gain, pre-pan signal.
+        if (trackIndex < maxMeterTracks)
+        {
+            auto& peak = trackPeaks[(size_t) trackIndex];
+            peak.store (juce::jmax (peak.load(), scratch.getMagnitude (0, segLen)));
+        }
+
+        // Equal-power pan, unity at centre.
+        const float pan = juce::jlimit (-1.0f, 1.0f, (float) trackMix.pan);
+        const float panAngle = (pan + 1.0f) * 0.25f * juce::MathConstants<float>::pi;
+        const float panGain[2] = { std::cos (panAngle) * juce::MathConstants<float>::sqrt2,
+                                   std::sin (panAngle) * juce::MathConstants<float>::sqrt2 };
 
         for (int ch = 0; ch < info.buffer->getNumChannels(); ++ch)
         {
             const float* src = scratch.getReadPointer (juce::jmin (ch, scratch.getNumChannels() - 1));
             float* dst = info.buffer->getWritePointer (ch, info.startSample + outOffset);
-            juce::FloatVectorOperations::add (dst, src, segLen);
+            juce::FloatVectorOperations::addWithMultiply (dst, src,
+                                                          ch < 2 ? panGain[ch] : 1.0f, segLen);
         }
     }
 
@@ -153,9 +185,11 @@ void TimelineAudioSource::buildReaders()
     resampleRatios.clear();
     clipGains.clear();
     pitchStates.clear();
+    clipTrackIndices.clear();
 
-    for (auto& track : tracks)
+    for (int trackIndex = 0; trackIndex < (int) tracks.size(); ++trackIndex)
     {
+        auto& track = tracks[(size_t) trackIndex];
         for (auto& clip : track.clips)
         {
             if (clip.kind != ClipModel::Kind::Audio)
@@ -199,6 +233,7 @@ void TimelineAudioSource::buildReaders()
                 }
 
                 clipModels.push_back (&clip);
+                clipTrackIndices.push_back (trackIndex);
                 sources.emplace_back (std::move (src));
                 resamplers.emplace_back (std::move (res));
                 resampleRatios.push_back (ratio);

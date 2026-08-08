@@ -1,6 +1,6 @@
 # AIDAW
 
-AIDAW is a JUCE/CMake desktop music app prototype. It combines a composer timeline, MIDI loop editor, sample browser, metronome, audio-file clips, and an integrated synth named Eddie.
+AIDAW is a JUCE/CMake desktop music app prototype. It opens straight into a live Jam mode — your computer keyboard is the instrument — and combines a composer timeline, MIDI loop editor, mixer, sample browser, metronome, audio-file clips, and an integrated synth named Eddie.
 
 ![AIDAW hero screenshot](photos/repo_hero.png)
 
@@ -22,6 +22,10 @@ AIDAW is a JUCE/CMake desktop music app prototype. It combines a composer timeli
 
 ## Current Features
 
+- Jam mode (the boot screen): play Eddie live from the QWERTY keyboard (FL-style Z/Q rows) or the on-screen piano, with scale lock, one-finger chord mode, octave shift, velocity, and a live oscilloscope
+- Retrospective capture: everything you jam is remembered — CAPTURE turns the last phrase into a quantized MIDI loop ready for the editor and composer
+- Mixer with per-track fader, pan, mute, solo, and live meters, plus pinned EDDIE and MASTER strips (master is a true final gain stage)
+- Fast mode switching: F1 Jam, F2 Composer, F3 MIDI, F4 Mixer
 - Composer timeline with tracks, clip movement/resizing, slicing, snapping, zooming, playhead control, and vertical lane zoom
 - Drag-and-drop audio clips into the arranger with waveform thumbnails and cached thumbnail loading
 - Audio clip controls inspired by FL Studio: stretch/resample mode, source BPM, timeline length, gain, normalize, mute, rename, delete, and pitch controls
@@ -32,8 +36,6 @@ AIDAW is a JUCE/CMake desktop music app prototype. It combines a composer timeli
 - Project save/open support using `.aidaw` XML project files
 - Transport controls for play, stop, record-arm state, tempo, click, and song/pattern playback
 - Theme and thumbnail cache support through JUCE application properties
-
-The mixer screen is currently a placeholder.
 
 ## Repository Layout
 

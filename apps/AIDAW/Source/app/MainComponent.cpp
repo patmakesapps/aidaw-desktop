@@ -10,9 +10,9 @@
 namespace aidaw
 {
 
-MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metro)
-    : sampleBrowser (samplePreview),
-      mixer (mix), metronome (metro), timeline (arranger.tracks, currentBpm)
+MainComponent::MainComponent (juce::MixerAudioSource& mix, MasterBusSource& master, MetronomeSource& metro)
+    : mixerUI (arranger.tracks), sampleBrowser (samplePreview),
+      mixer (mix), masterBus (master), metronome (metro), timeline (arranger.tracks, currentBpm)
 {
     setOpaque (true);
     juce::LookAndFeel::setDefaultLookAndFeel(&look);
@@ -40,7 +40,22 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metr
     {
         timeline.requestRebuild();
         rebuildEddiePlaybackNotes();
+        if (mixerUI.isVisible())
+            mixerUI.refreshFromModel();
     };
+
+    // ---- Mixer wiring: strips talk straight to the engine ----
+    mixerUI.trackPeakSource = [this] (int trackIndex) { return timeline.getTrackPeak (trackIndex); };
+    mixerUI.masterGetGainDb = [this] { return masterBus.getGainDb(); };
+    mixerUI.masterSetGainDb = [this] (float db) { masterBus.setGainDb (db); };
+    mixerUI.masterPeakSource = [this] (int channel) { return masterBus.getPeak (channel); };
+    mixerUI.eddieGetGainDb = [this] { return eddie.getChannelGainDb(); };
+    mixerUI.eddieSetGainDb = [this] (float db) { eddie.setChannelGainDb (db); };
+    mixerUI.eddieGetPan = [this] { return eddie.getChannelPan(); };
+    mixerUI.eddieSetPan = [this] (float pan) { eddie.setChannelPan (pan); };
+    mixerUI.eddieGetMuted = [this] { return eddie.getChannelMuted(); };
+    mixerUI.eddieSetMuted = [this] (bool muted) { eddie.setChannelMuted (muted); };
+    mixerUI.eddieLevelSource = [this] { return eddie.getOutputLevel(); };
     midi.onNotesChanged = [this] (const std::vector<MidiNote>& notes)
     {
         if (activeLoopId != 0)
@@ -245,6 +260,12 @@ bool MainComponent::keyPressed (const juce::KeyPress& key)
         return true;
     }
 
+    // Fast mode switching: F1 Jam, F2 Composer, F3 MIDI, F4 Mixer.
+    if (key.getKeyCode() == juce::KeyPress::F1Key) { topBar.setMode (TopBar::AppMode::Jam);      return true; }
+    if (key.getKeyCode() == juce::KeyPress::F2Key) { topBar.setMode (TopBar::AppMode::Composer); return true; }
+    if (key.getKeyCode() == juce::KeyPress::F3Key) { topBar.setMode (TopBar::AppMode::Midi);     return true; }
+    if (key.getKeyCode() == juce::KeyPress::F4Key) { topBar.setMode (TopBar::AppMode::Mixer);    return true; }
+
     return false;
 }
 
@@ -431,6 +452,10 @@ bool MainComponent::saveProjectToFile(const juce::File& file)
     root.setAttribute("bpm", currentBpm);
     root.setAttribute("activeLoopId", (int) activeLoopId);
     root.setAttribute("playbackMode", playbackMode == TopBar::PlaybackMode::Pattern ? "pattern" : "song");
+    root.setAttribute("masterGainDb", (double) masterBus.getGainDb());
+    root.setAttribute("eddieChGainDb", (double) eddie.getChannelGainDb());
+    root.setAttribute("eddieChPan", (double) eddie.getChannelPan());
+    root.setAttribute("eddieChMuted", eddie.getChannelMuted());
 
     auto* loopsXml = root.createNewChildElement("Loops");
     for (const auto& loop : LoopsRegistry::instance().list())
@@ -458,6 +483,10 @@ bool MainComponent::saveProjectToFile(const juce::File& file)
         auto* trackXml = tracksXml->createNewChildElement("Track");
         trackXml->setAttribute("id", track.id);
         trackXml->setAttribute("name", track.name);
+        trackXml->setAttribute("gainDb", track.gainDb);
+        trackXml->setAttribute("pan", track.pan);
+        trackXml->setAttribute("muted", track.muted);
+        trackXml->setAttribute("soloed", track.soloed);
 
         for (const auto& clip : track.clips)
         {
@@ -535,6 +564,10 @@ bool MainComponent::loadProjectFromFile(const juce::File& file)
             TrackModel track;
             track.id = trackXml->getStringAttribute("id", juce::Uuid().toString());
             track.name = trackXml->getStringAttribute("name", "Track");
+            track.gainDb = trackXml->getDoubleAttribute("gainDb", 0.0);
+            track.pan = trackXml->getDoubleAttribute("pan", 0.0);
+            track.muted = trackXml->getBoolAttribute("muted", false);
+            track.soloed = trackXml->getBoolAttribute("soloed", false);
 
             for (auto* clipXml : trackXml->getChildWithTagNameIterator("Clip"))
             {
@@ -585,10 +618,17 @@ bool MainComponent::loadProjectFromFile(const juce::File& file)
         loopLengthBeats = 0.0;
     }
 
+    masterBus.setGainDb ((float) root->getDoubleAttribute("masterGainDb", 0.0));
+    eddie.setChannelGainDb ((float) root->getDoubleAttribute("eddieChGainDb", 0.0));
+    eddie.setChannelPan ((float) root->getDoubleAttribute("eddieChPan", 0.0));
+    eddie.setChannelMuted (root->getBoolAttribute("eddieChMuted", false));
+
     timeline.requestRebuild();
     arranger.refreshFromModel();
     arranger.frameAll();
     rebuildEddiePlaybackNotes();
+    if (mixerUI.isVisible())
+        mixerUI.refreshFromModel();
     repaint();
     return true;
 }

@@ -1,30 +1,62 @@
 #pragma once
-#include <JuceHeader.h>
-#include "../shared/Theme.h"
-#include "../shared/ThemeManager.h"
 
+#include <JuceHeader.h>
+#include <functional>
+#include <memory>
+#include <vector>
+
+#include "../shared/Models.h"
+
+// FL-inspired mixer: a rail of channel strips — MASTER and EDDIE pinned on
+// the left, one strip per arranger track — each with fader, pan, mute/solo,
+// and live stereo meters fed by the audio engine.
 class MixerComponent : public juce::Component,
-                       public juce::ChangeListener
+                       public juce::ChangeListener,
+                       private juce::Timer
 {
 public:
-    MixerComponent()
-    {
-        setOpaque(true);
-        ThemeManager::get().addChangeListener(this);
-    }
+    explicit MixerComponent (std::vector<TrackModel>& tracksRef);
+    ~MixerComponent() override;
 
-    ~MixerComponent() override
-    {
-        ThemeManager::get().removeChangeListener(this);
-    }
+    // ---- hooks wired by MainComponent ----
+    std::function<float (int trackIndex)> trackPeakSource;
 
-    void changeListenerCallback (juce::ChangeBroadcaster*) override { repaint(); }
+    std::function<float()> masterGetGainDb;
+    std::function<void (float)> masterSetGainDb;
+    std::function<float (int channel)> masterPeakSource;
 
-    void paint(juce::Graphics& g) override
-    {
-        g.fillAll(juce::Colour(Theme::colBgMain));
-        g.setColour(juce::Colour(Theme::colTextDim));
-        g.setFont(juce::Font(juce::FontOptions(15.0f, juce::Font::plain)));
-        g.drawText("Mixer (placeholder)", getLocalBounds(), juce::Justification::centred);
-    }
+    std::function<float()> eddieGetGainDb;
+    std::function<void (float)> eddieSetGainDb;
+    std::function<float()> eddieGetPan;
+    std::function<void (float)> eddieSetPan;
+    std::function<bool()> eddieGetMuted;
+    std::function<void (bool)> eddieSetMuted;
+    std::function<float()> eddieLevelSource;
+
+    std::function<void()> onMixChanged;
+
+    // Rebuild the track strips from the current track list.
+    void refreshFromModel();
+
+    void paint (juce::Graphics& g) override;
+    void resized() override;
+    void visibilityChanged() override;
+    void changeListenerCallback (juce::ChangeBroadcaster*) override;
+
+private:
+    void timerCallback() override;
+    void layoutStrips();
+
+    class Strip;
+
+    std::vector<TrackModel>& tracks;
+
+    std::unique_ptr<Strip> masterStrip;
+    std::unique_ptr<Strip> eddieStrip;
+    std::vector<std::unique_ptr<Strip>> trackStrips;
+
+    juce::Viewport viewport;
+    juce::Component stripRail;
+
+    JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (MixerComponent)
 };
