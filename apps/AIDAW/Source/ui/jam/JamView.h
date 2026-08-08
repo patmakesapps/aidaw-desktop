@@ -30,6 +30,8 @@ public:
     std::function<double()> getBpm;
     std::function<void()> onOpenSynth;
     std::function<void (uint32 loopId)> onOpenLoop;
+    std::function<void (uint32 loopId)> onCaptured;   // start looping it back, now
+    std::function<void (uint32 loopId)> onAddToSong;
 
     // Release every sounding note (mode switches, focus loss, panic).
     void panic();
@@ -82,9 +84,10 @@ private:
     juce::Label octaveLabel;
     juce::Slider velocitySlider;
     juce::Label velocityLabel;
-    juce::TextButton captureBtn { "CAPTURE" };
+    juce::TextButton captureBtn { "LOOP IT" };
     juce::TextButton eddieBtn { "EDDIE" };
-    juce::TextButton openCapturedBtn { "OPEN IN EDITOR" };
+    juce::TextButton openCapturedBtn { "EDIT" };
+    juce::TextButton addToSongBtn { "+ SONG" };
 
     // ---- state ----
     int rootNote { 0 };            // 0 = C

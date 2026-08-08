@@ -59,7 +59,6 @@ bool isBlackPc (int pitch)
 }
 
 constexpr double kSilenceGapMs = 2500.0;
-constexpr double kChipLifetimeMs = 8000.0;
 } // namespace
 
 JamView::JamView()
@@ -130,7 +129,7 @@ JamView::JamView()
     addAndMakeVisible (velocitySlider);
 
     captureBtn.onClick = [this] { captureNow(); };
-    captureBtn.setTooltip ("Grab what you just played and turn it into a loop");
+    captureBtn.setTooltip ("Turn what you just played into a loop and hear it instantly (Enter)");
     addAndMakeVisible (captureBtn);
 
     eddieBtn.onClick = [this] { if (onOpenSynth) onOpenSynth(); };
@@ -142,7 +141,16 @@ JamView::JamView()
         if (capturedLoopId != 0 && onOpenLoop)
             onOpenLoop (capturedLoopId);
     };
+    openCapturedBtn.setTooltip ("Open this loop in the MIDI editor");
     addChildComponent (openCapturedBtn);
+
+    addToSongBtn.onClick = [this]
+    {
+        if (capturedLoopId != 0 && onAddToSong)
+            onAddToSong (capturedLoopId);
+    };
+    addToSongBtn.setTooltip ("Drop this loop into the song at the playhead");
+    addChildComponent (addToSongBtn);
 
     scopeBuffer.resize (1024, 0.0f);
     octaveLabel.setText ("OCT " + juce::String (octaveBase / 12 - 1), juce::dontSendNotification);
@@ -380,16 +388,22 @@ void JamView::captureNow()
     events.clear();
 
     openCapturedBtn.setVisible (true);
+    addToSongBtn.setVisible (true);
     resized();
     repaint();
+
+    // The whole point: you hear it looping back immediately.
+    if (onCaptured)
+        onCaptured (capturedLoopId);
 }
 
 // ------------------------------------------------------------------ keyboard
 
 bool JamView::keyPressed (const juce::KeyPress& key)
 {
-    if (key.getKeyCode() == juce::KeyPress::upKey)   { octaveUp.triggerClick();   return true; }
-    if (key.getKeyCode() == juce::KeyPress::downKey) { octaveDown.triggerClick(); return true; }
+    if (key.getKeyCode() == juce::KeyPress::upKey)     { octaveUp.triggerClick();   return true; }
+    if (key.getKeyCode() == juce::KeyPress::downKey)   { octaveDown.triggerClick(); return true; }
+    if (key.getKeyCode() == juce::KeyPress::returnKey) { captureNow();              return true; }
     return false; // space etc. bubble up to the transport
 }
 
@@ -522,7 +536,8 @@ void JamView::resized()
     area.removeFromBottom (10);
     scopeArea = area;
 
-    openCapturedBtn.setBounds (scopeArea.getRight() - 150, scopeArea.getY() + 46, 140, 26);
+    addToSongBtn.setBounds (scopeArea.getRight() - 268, scopeArea.getY() + 48, 122, 26);
+    openCapturedBtn.setBounds (scopeArea.getRight() - 140, scopeArea.getY() + 48, 122, 26);
 
     rebuildKeyRects();
 }
@@ -608,15 +623,6 @@ void JamView::timerCallback()
     if (level > 0.004f)
         repaint (pianoArea);
 
-    // Expire the captured chip.
-    if (capturedLoopId != 0
-        && juce::Time::getMillisecondCounterHiRes() - capturedAtMs > kChipLifetimeMs)
-    {
-        capturedLoopId = 0;
-        openCapturedBtn.setVisible (false);
-        repaint (scopeArea);
-    }
-
     // Safety net: a key-up can be swallowed by popups — verify held keys.
     bool changed = false;
     for (auto it = keyHolds.begin(); it != keyHolds.end();)
@@ -650,7 +656,7 @@ void JamView::paint (juce::Graphics& g)
 
         g.setColour (juce::Colour (Theme::colTextDim));
         g.setFont (juce::Font (juce::FontOptions (12.5f, juce::Font::plain)));
-        g.drawText ("your keyboard is the instrument  -  Z row + Q row  -  arrows shift octave",
+        g.drawText ("play (Z + Q rows)  ->  LOOP IT (Enter)  ->  it loops right back  ->  + SONG",
                     header, juce::Justification::centredLeft);
     }
 
@@ -710,24 +716,34 @@ void JamView::paint (juce::Graphics& g)
         {
             g.setColour (juce::Colour (Theme::colTextDim));
             g.setFont (juce::Font (juce::FontOptions (15.0f, juce::Font::plain)));
-            g.drawText ("hit a key. that's it. that's the tutorial.",
+            g.drawText ("hit a key. play anything. then press Enter and it loops right back.",
                         scopeArea, juce::Justification::centred);
         }
 
-        // Captured-loop chip.
+        // Looping-status chip: persistent while a captured loop is cycling.
         if (capturedLoopId != 0)
         {
-            auto chip = juce::Rectangle<int> (scopeArea.getRight() - 260, scopeArea.getY() + 12,
-                                              250, 66);
+            auto chip = juce::Rectangle<int> (scopeArea.getRight() - 278, scopeArea.getY() + 10,
+                                              268, 72);
             g.setColour (juce::Colour (Theme::colBgPanel).withAlpha (0.94f));
             g.fillRoundedRectangle (chip.toFloat(), 8.0f);
             g.setColour (accent2.withAlpha (0.8f));
             g.drawRoundedRectangle (chip.toFloat(), 8.0f, 1.2f);
 
+            auto textRow = chip.reduced (10, 6).removeFromTop (22);
+
+            // pulsing dot in tempo-ish time
+            const float pulse = 0.55f
+                + 0.45f * std::sin ((float) (juce::Time::getMillisecondCounterHiRes()
+                                             - capturedAtMs) * 0.006f);
+            g.setColour (accent2.withAlpha (pulse));
+            g.fillEllipse (textRow.removeFromLeft (16).withSizeKeepingCentre (9, 9).toFloat());
+            textRow.removeFromLeft (6);
+
             g.setColour (juce::Colour (Theme::colText));
             g.setFont (juce::Font (juce::FontOptions (13.0f, juce::Font::bold)));
-            g.drawText ("Captured  ->  " + capturedName,
-                        chip.reduced (10, 6).removeFromTop (20), juce::Justification::centredLeft);
+            g.drawText ("LOOPING   " + capturedName + "   (space = stop)",
+                        textRow, juce::Justification::centredLeft);
         }
     }
 

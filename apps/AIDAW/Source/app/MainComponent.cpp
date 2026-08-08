@@ -89,6 +89,8 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MasterBusSource& mast
     eddiePanel.onClose = [this]
     {
         eddiePanel.setVisible (false);
+        if (jamView.isVisible())
+            jamView.grabKeyboardFocus(); // hands go straight back on the keys
     };
 
     arranger.onPlayheadSet = [this] (double beats)
@@ -147,6 +149,13 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MasterBusSource& mast
     if (mode != TopBar::AppMode::Jam)
         jamView.panic();
 
+    // Floating panels and previews don't outstay their welcome across mode switches.
+    if (mode != TopBar::AppMode::Composer)
+    {
+        sampleBrowser.setVisible (false);
+        samplePreview.stop();
+    }
+
     jamView.setVisible (mode == TopBar::AppMode::Jam);
     arranger.setVisible (mode == TopBar::AppMode::Composer);
     midi.setVisible (mode == TopBar::AppMode::Midi);
@@ -200,6 +209,21 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MasterBusSource& mast
     jamView.getBpm = [this] { return currentBpm; };
     jamView.onOpenSynth = [this] { openEddiePanel(); };
     jamView.onOpenLoop = [this] (uint32 loopId) { openLoopInMidiEditor (loopId); };
+
+    // The hero move: capture -> the loop plays back instantly, in tempo,
+    // while the user keeps jamming on top of it.
+    jamView.onCaptured = [this] (uint32 loopId)
+    {
+        activeLoopId = loopId;
+        playbackMode = TopBar::PlaybackMode::Pattern;
+        topBar.setPlaybackMode (playbackMode, false);
+        rebuildEddiePlaybackNotes();
+        setTransportPlaying (true); // (re)starts from the top of the loop
+    };
+    jamView.onAddToSong = [this] (uint32 loopId)
+    {
+        addLoopToComposer (loopId); // jumps to Composer — watch the song grow
+    };
 
     midi.onShowLoops = [this] { openLoopsModal(); };
     midi.onOpenSynth = [this] { openEddiePanel(); };
@@ -694,7 +718,9 @@ void MainComponent::openEddiePanel()
 {
     eddiePanel.setSettings (eddie.getSettings());
     eddiePanel.setVisible (true);
-    eddiePanel.toFront (true);
+    // Don't steal keyboard focus — in Jam mode the QWERTY keys keep playing
+    // while the panel is open.
+    eddiePanel.toFront (false);
 }
 
 void MainComponent::openSampleBrowser()
