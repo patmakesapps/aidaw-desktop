@@ -449,6 +449,7 @@ void EddieSynthAudioSource::updateNoteEvents (const std::vector<MidiNote>& local
     {
         fEnvNoteOnSample = (double) newestOnSample;
         fEnvNoteOffSample = -1.0e18;
+        fEnvUseRenderClock.store (false);
         activeKey = newestOnPitch;
         keyHeld = true;
     }
@@ -504,8 +505,11 @@ void EddieSynthAudioSource::getNextAudioBlock (const juce::AudioSourceChannelInf
     }
 
     renderPreviewVoices (info);
+    renderLiveVoices (info);
     processPostEffects (info, renderSettings, activeKey);
     softLimitBuffer (info);
+    writeScope (info);
+    renderClock.fetch_add (info.numSamples);
 }
 
 void EddieSynthAudioSource::setPlaying (bool shouldPlay)         { playing.store (shouldPlay); }
@@ -581,10 +585,211 @@ void EddieSynthAudioSource::triggerPreviewNote (int pitch, int velocity)
     previewVoices.push_back (voice);
 
     // Trigger filter envelope on preview too.
-    fEnvNoteOnSample = (double) playheadSamples.load();
+    fEnvNoteOnSample = (double) renderClock.load();
     fEnvNoteOffSample = -1.0e18;
+    fEnvUseRenderClock.store (true);
     activeKey = voice.note.pitch;
     keyHeld = true;
+}
+
+void EddieSynthAudioSource::liveNoteOn (int pitch, int velocity)
+{
+    if (sampleRate <= 0.0)
+        return;
+
+    const auto s = getSettings();
+    const int64 releaseSamples = (int64) std::ceil (msToSeconds (s.releaseMs) * sampleRate);
+
+    const juce::ScopedLock lock (liveLock);
+
+    if (s.mono)
+    {
+        // Release existing held voices instead of hard-cutting them.
+        for (auto& v : liveVoices)
+        {
+            if (! v.held)
+                continue;
+            v.held = false;
+            v.heldLengthSamples = v.sampleCursor;
+            v.releaseEndSamples = v.sampleCursor + releaseSamples;
+        }
+    }
+
+    const int maxVoices = juce::jlimit (1, 16, s.mono ? 1 : s.polyphony);
+    int heldCount = 0;
+    for (const auto& v : liveVoices)
+        if (v.held)
+            ++heldCount;
+
+    if (heldCount >= maxVoices)
+    {
+        // Steal the oldest held voice.
+        LiveVoice* oldest = nullptr;
+        for (auto& v : liveVoices)
+            if (v.held && (oldest == nullptr || v.sampleCursor > oldest->sampleCursor))
+                oldest = &v;
+        if (oldest != nullptr)
+        {
+            oldest->held = false;
+            oldest->heldLengthSamples = oldest->sampleCursor;
+            oldest->releaseEndSamples = oldest->sampleCursor + releaseSamples;
+        }
+    }
+
+    LiveVoice voice;
+    voice.pitch = juce::jlimit (0, 127, pitch);
+    voice.velocity = juce::jlimit (1, 127, velocity);
+    liveVoices.push_back (voice);
+
+    fEnvNoteOnSample = (double) renderClock.load();
+    fEnvNoteOffSample = -1.0e18;
+    fEnvUseRenderClock.store (true);
+    activeKey = voice.pitch;
+    keyHeld = true;
+}
+
+void EddieSynthAudioSource::liveNoteOff (int pitch)
+{
+    if (sampleRate <= 0.0)
+        return;
+
+    const auto s = getSettings();
+    const int64 releaseSamples = (int64) std::ceil (msToSeconds (s.releaseMs) * sampleRate);
+
+    const juce::ScopedLock lock (liveLock);
+
+    // Release the most recent held voice at this pitch.
+    LiveVoice* target = nullptr;
+    for (auto& v : liveVoices)
+        if (v.held && v.pitch == pitch && (target == nullptr || v.sampleCursor < target->sampleCursor))
+            target = &v;
+
+    if (target == nullptr)
+        return;
+
+    target->held = false;
+    target->heldLengthSamples = target->sampleCursor;
+    target->releaseEndSamples = target->sampleCursor + releaseSamples;
+
+    bool anyHeld = false;
+    for (const auto& v : liveVoices)
+        if (v.held)
+            anyHeld = true;
+
+    if (! anyHeld)
+    {
+        fEnvNoteOffSample = (double) renderClock.load();
+        fEnvUseRenderClock.store (true);
+        keyHeld = false;
+    }
+}
+
+void EddieSynthAudioSource::allLiveNotesOff()
+{
+    if (sampleRate <= 0.0)
+        return;
+
+    const auto s = getSettings();
+    const int64 releaseSamples = (int64) std::ceil (msToSeconds (s.releaseMs) * sampleRate);
+
+    const juce::ScopedLock lock (liveLock);
+    bool releasedAny = false;
+    for (auto& v : liveVoices)
+    {
+        if (! v.held)
+            continue;
+        v.held = false;
+        v.heldLengthSamples = v.sampleCursor;
+        v.releaseEndSamples = v.sampleCursor + releaseSamples;
+        releasedAny = true;
+    }
+
+    if (releasedAny)
+    {
+        fEnvNoteOffSample = (double) renderClock.load();
+        fEnvUseRenderClock.store (true);
+        keyHeld = false;
+    }
+}
+
+void EddieSynthAudioSource::renderLiveVoices (const juce::AudioSourceChannelInfo& info)
+{
+    const juce::ScopedLock lock (liveLock);
+    if (liveVoices.empty() || info.buffer == nullptr)
+        return;
+
+    const auto liveSettings = getSettings();
+    const double secondsPerBeat = 60.0 / juce::jmax (1.0, bpm);
+
+    for (auto& voice : liveVoices)
+    {
+        MidiNote note;
+        note.pitch = voice.pitch;
+        note.velocity = voice.velocity;
+        note.startBeats = 0.0;
+        // While held, the note's end lies far in the future so the envelope
+        // sits in sustain; on release the true length starts the release ramp.
+        note.lengthBeats = voice.held
+            ? 1.0e9
+            : (double) voice.heldLengthSamples / sampleRate / secondsPerBeat;
+
+        EddieSynthVoiceRenderer::renderNote (note, liveSettings, sampleRate, bpm, voice.sampleCursor,
+                                             *info.buffer, info.startSample, 0, info.numSamples);
+        voice.sampleCursor += info.numSamples;
+    }
+
+    liveVoices.erase (std::remove_if (liveVoices.begin(), liveVoices.end(),
+                                      [] (const LiveVoice& v)
+                                      {
+                                          return ! v.held && v.sampleCursor >= v.releaseEndSamples;
+                                      }),
+                      liveVoices.end());
+}
+
+void EddieSynthAudioSource::writeScope (const juce::AudioSourceChannelInfo& info)
+{
+    if (info.buffer == nullptr || info.numSamples <= 0)
+        return;
+
+    const int channels = juce::jmin (2, info.buffer->getNumChannels());
+    if (channels < 1)
+        return;
+
+    int wp = scopeWritePos.load (std::memory_order_relaxed);
+    float peak = 0.0f;
+
+    for (int i = 0; i < info.numSamples; ++i)
+    {
+        float mono = 0.0f;
+        for (int ch = 0; ch < channels; ++ch)
+            mono += info.buffer->getSample (ch, info.startSample + i);
+        mono /= (float) channels;
+
+        scopeData[(size_t) wp] = mono;
+        wp = (wp + 1) & (scopeSize - 1);
+        peak = juce::jmax (peak, std::abs (mono));
+    }
+
+    scopeWritePos.store (wp, std::memory_order_release);
+    outputLevel.store (juce::jmax (peak, outputLevel.load() * 0.82f));
+}
+
+int EddieSynthAudioSource::readScope (float* dest, int maxSamples) const
+{
+    if (dest == nullptr || maxSamples <= 0)
+        return 0;
+
+    const int n = juce::jmin (maxSamples, scopeSize);
+    const int wp = scopeWritePos.load (std::memory_order_acquire);
+    int rp = (wp - n + scopeSize * 2) & (scopeSize - 1);
+
+    for (int i = 0; i < n; ++i)
+    {
+        dest[i] = scopeData[(size_t) rp];
+        rp = (rp + 1) & (scopeSize - 1);
+    }
+
+    return n;
 }
 
 std::vector<MidiNote> EddieSynthAudioSource::copyNotes() const
@@ -617,7 +822,8 @@ void EddieSynthAudioSource::renderPreviewVoices (const juce::AudioSourceChannelI
         const int64 endSamples = (int64) std::ceil (voice.note.lengthBeats * secondsPerBeat * sampleRate);
         if (voice.sampleCursor >= endSamples && fEnvNoteOffSample < -1.0e17 && keyHeld)
         {
-            fEnvNoteOffSample = (double) playheadSamples.load();
+            fEnvNoteOffSample = (double) renderClock.load();
+            fEnvUseRenderClock.store (true);
             keyHeld = false;
         }
     }
@@ -697,7 +903,8 @@ void EddieSynthAudioSource::processFilter (juce::AudioBuffer<float>& buffer, int
     float envOctaves = 0.0f;
     if (std::abs (s.fEnvAmount) > 0.001f)
     {
-        const double curSample = (double) playheadSamples.load();
+        const double curSample = fEnvUseRenderClock.load() ? (double) renderClock.load()
+                                                           : (double) playheadSamples.load();
         const double t = (curSample - fEnvNoteOnSample) / juce::jmax (1.0, sampleRate);
         const double tOff = (curSample - fEnvNoteOffSample) / juce::jmax (1.0, sampleRate);
 

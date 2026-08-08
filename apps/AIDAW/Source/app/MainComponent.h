@@ -6,6 +6,7 @@
 #include "../audio/MetronomeSource.h"
 #include "../audio/TimelineAudioSource.h"
 #include "../ui/arranger/Arranger.h"
+#include "../ui/jam/JamView.h"
 #include "../ui/midi/MidiEditor.h"
 #include "../ui/mixer/MixerComponent.h"
 #include "../ui/samples/SampleBrowser.h"
@@ -49,6 +50,7 @@ private:
 
     AIDAWLook look;
     TopBar topBar;
+    JamView jamView;
     Arranger arranger;
     MidiEditor midi;
     MixerComponent mixerUI;

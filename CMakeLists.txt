@@ -78,6 +78,10 @@ target_sources(AIDAW PRIVATE
     apps/AIDAW/Source/ui/samples/SampleBrowser.h
     apps/AIDAW/Source/ui/samples/SampleBrowser.cpp
 
+    # ---- Jam mode ----
+    apps/AIDAW/Source/ui/jam/JamView.h
+    apps/AIDAW/Source/ui/jam/JamView.cpp
+
     # ---- Loops ----
     apps/AIDAW/Source/ui/loops/LoopsRegistry.h
     apps/AIDAW/Source/ui/loops/LoopsModal.h

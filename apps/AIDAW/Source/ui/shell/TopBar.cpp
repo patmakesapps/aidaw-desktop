@@ -14,7 +14,7 @@ TopBar::TopBar()
     record.setAccentTint(false);
 
     // Segmented mode pills
-    for (auto* b : { &modeComposer, &modeMidi, &modeMixer })
+    for (auto* b : { &modeJam, &modeComposer, &modeMidi, &modeMixer })
     {
         b->setClickingTogglesState(true);
         b->setRadioGroupId(0xA1DA, juce::dontSendNotification);
@@ -120,6 +120,7 @@ void TopBar::refreshColours()
         b.setColour(juce::TextButton::textColourOffId,  juce::Colour(Theme::colTextDim));
         b.setColour(juce::TextButton::textColourOnId,   juce::Colour(Theme::colAccent));
     };
+    styleMode(modeJam);
     styleMode(modeComposer);
     styleMode(modeMidi);
     styleMode(modeMixer);
@@ -165,6 +166,7 @@ void TopBar::setClickEnabled (bool enabled)
 void TopBar::setMode (AppMode mode, bool fireCallback)
 {
     currentMode = mode;
+    modeJam     .setToggleState(mode == AppMode::Jam,      juce::dontSendNotification);
     modeComposer.setToggleState(mode == AppMode::Composer, juce::dontSendNotification);
     modeMidi    .setToggleState(mode == AppMode::Midi,     juce::dontSendNotification);
     modeMixer   .setToggleState(mode == AppMode::Mixer,    juce::dontSendNotification);
@@ -211,10 +213,10 @@ void TopBar::paint (juce::Graphics& g)
     // Connected pill background behind segmented switcher
     if (modeComposer.getWidth() > 0)
     {
-        auto seg = juce::Rectangle<int>(modeComposer.getX(),
-                                        modeComposer.getY(),
-                                        modeMixer.getRight() - modeComposer.getX(),
-                                        modeComposer.getHeight()).toFloat();
+        auto seg = juce::Rectangle<int>(modeJam.getX(),
+                                        modeJam.getY(),
+                                        modeMixer.getRight() - modeJam.getX(),
+                                        modeJam.getHeight()).toFloat();
         g.setColour(juce::Colour(Theme::colPillBg));
         g.fillRoundedRectangle(seg, 10.0f);
         g.setColour(juce::Colour(Theme::colBtnStroke));
@@ -241,7 +243,8 @@ void TopBar::resized()
     const int gap = 8;
     const int btnH = 32;
     const int iconBtnW = 36;
-    const int modeBtnW = 114;
+    const int modeBtnW = 96;
+    const int jamBtnW = 64;
     const int playbackBtnW = 104;
     const int fileBtnW = 72;
     const int titleW = 220;
@@ -302,6 +305,7 @@ void TopBar::resized()
     record.setBounds(t.removeFromLeft(iconBtnW).withHeight(btnH));
     t.removeFromLeft(gap * 3);
 
+    modeJam.setBounds(t.removeFromLeft(jamBtnW).withHeight(btnH));
     const auto composerBtn = t.removeFromLeft(modeBtnW).withHeight(btnH);
     modeComposer.setBounds(composerBtn);
     modeMidi    .setBounds(t.removeFromLeft(modeBtnW).withHeight(btnH));
@@ -348,6 +352,7 @@ void TopBar::buttonClicked (juce::Button* button)
     else if (button == &btnTheme){ showThemeMenu(); }
     else if (button == &btnMin)  { if (onMinimize) onMinimize(); }
     else if (button == &btnClose){ if (onClose) onClose(); }
+    else if (button == &modeJam)      { setMode(AppMode::Jam); }
     else if (button == &modeComposer) { setMode(AppMode::Composer); }
     else if (button == &modeMidi)     { setMode(AppMode::Midi); }
     else if (button == &modeMixer)    { setMode(AppMode::Mixer); }

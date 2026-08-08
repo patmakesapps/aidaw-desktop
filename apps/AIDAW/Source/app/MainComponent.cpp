@@ -19,11 +19,13 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metr
     ThemeManager::get().addChangeListener(this);
 
     addAndMakeVisible (topBar);
+    addAndMakeVisible (jamView);
     addAndMakeVisible (arranger);
     addAndMakeVisible (midi);
     addAndMakeVisible (mixerUI);
     addChildComponent (sampleBrowser);
     addChildComponent (eddiePanel);
+    arranger.setVisible (false);
     midi.setVisible (false);
     mixerUI.setVisible (false);
 
@@ -127,6 +129,10 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metr
             rebuildEddiePlaybackNotes();
         }
 
+    if (mode != TopBar::AppMode::Jam)
+        jamView.panic();
+
+    jamView.setVisible (mode == TopBar::AppMode::Jam);
     arranger.setVisible (mode == TopBar::AppMode::Composer);
     midi.setVisible (mode == TopBar::AppMode::Midi);
     mixerUI.setVisible (mode == TopBar::AppMode::Mixer);
@@ -170,6 +176,16 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metr
             LoopsRegistry::instance().setLength(activeLoopId, loopLengthBeats);
     };
 
+    // ---- Jam mode: live keyboard straight into Eddie ----
+    jamView.onNoteOn = [this] (int pitch, int velocity) { eddie.liveNoteOn (pitch, velocity); };
+    jamView.onNoteOff = [this] (int pitch) { eddie.liveNoteOff (pitch); };
+    jamView.onAllNotesOff = [this] { eddie.allLiveNotesOff(); };
+    jamView.scopeSource = [this] (float* dest, int maxSamples) { return eddie.readScope (dest, maxSamples); };
+    jamView.levelSource = [this] { return eddie.getOutputLevel(); };
+    jamView.getBpm = [this] { return currentBpm; };
+    jamView.onOpenSynth = [this] { openEddiePanel(); };
+    jamView.onOpenLoop = [this] (uint32 loopId) { openLoopInMidiEditor (loopId); };
+
     midi.onShowLoops = [this] { openLoopsModal(); };
     midi.onOpenSynth = [this] { openEddiePanel(); };
     arranger.onLoopsClicked = [this] { openLoopsModal(); };
@@ -179,6 +195,10 @@ MainComponent::MainComponent (juce::MixerAudioSource& mix, MetronomeSource& metr
 
     setWantsKeyboardFocus (true);
     setSize (1200, 720);
+
+    // Boot straight into Jam mode — open the app, hit a key, hear Eddie.
+    topBar.setMode (TopBar::AppMode::Jam);
+
     startTimerHz (30);
 }
 
@@ -209,6 +229,7 @@ void MainComponent::resized()
     topBar.setBounds (area.removeFromTop (56));
 
     auto body = area.reduced (8, 8);
+    jamView.setBounds (body);
     arranger.setBounds (body);
     midi.setBounds (body);
     mixerUI.setBounds (body);

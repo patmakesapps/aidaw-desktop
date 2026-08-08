@@ -10,7 +10,7 @@ class TopBar : public juce::Component,
                private juce::TextEditor::Listener
 {
 public:
-    enum class AppMode { Composer, Midi, Mixer };
+    enum class AppMode { Jam, Composer, Midi, Mixer };
     enum class PlaybackMode { Pattern, Song };
 
     TopBar();
@@ -56,7 +56,8 @@ private:
     IconButton stop      { "Stop",          Icons::stop(),    IconButton::Style::Filled };
     IconButton record    { "Arm record",    Icons::record(),  IconButton::Style::Filled };
 
-    // Segmented mode switch (three buttons rendered as connected pills)
+    // Segmented mode switch (buttons rendered as connected pills)
+    juce::TextButton modeJam      { "Jam" };
     juce::TextButton modeComposer { "Composer" };
     juce::TextButton modeMidi     { "MIDI" };
     juce::TextButton modeMixer    { "Mixer" };

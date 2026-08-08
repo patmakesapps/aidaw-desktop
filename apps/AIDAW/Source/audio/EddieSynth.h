@@ -195,12 +195,31 @@ public:
     EddieSynthSettings getSettings() const;
     void triggerPreviewNote (int pitch, int velocity = 100);
 
+    // Live performance voices — held until liveNoteOff, independent of the transport.
+    void liveNoteOn (int pitch, int velocity = 100);
+    void liveNoteOff (int pitch);
+    void allLiveNotesOff();
+
+    // Visualizer taps: most recent output samples (mono) and a decaying peak level.
+    int readScope (float* dest, int maxSamples) const;
+    float getOutputLevel() const { return outputLevel.load(); }
+
 private:
     struct PreviewVoice
     {
         MidiNote note;
         int64 sampleCursor { 0 };
         int64 releaseEndSamples { 0 };
+    };
+
+    struct LiveVoice
+    {
+        int pitch { 60 };
+        int velocity { 100 };
+        int64 sampleCursor { 0 };        // samples since note-on
+        bool held { true };
+        int64 heldLengthSamples { 0 };   // set at note-off; release starts here
+        int64 releaseEndSamples { 0 };   // voice dies past this cursor
     };
 
     // State-variable filter (TPT topology) — stereo.
@@ -213,6 +232,8 @@ private:
 
     std::vector<MidiNote> copyNotes() const;
     void renderPreviewVoices (const juce::AudioSourceChannelInfo& info);
+    void renderLiveVoices (const juce::AudioSourceChannelInfo& info);
+    void writeScope (const juce::AudioSourceChannelInfo& info);
     void processPostEffects (const juce::AudioSourceChannelInfo& info,
                              const EddieSynthSettings& renderSettings,
                              int activeKeyForKeyTrack);
@@ -229,6 +250,8 @@ private:
     std::vector<MidiNote> notes;
     mutable juce::CriticalSection previewLock;
     std::vector<PreviewVoice> previewVoices;
+    mutable juce::CriticalSection liveLock;
+    std::vector<LiveVoice> liveVoices;
 
     EddieSynthSettings settings;
     mutable juce::CriticalSection settingsLock;
@@ -251,6 +274,17 @@ private:
     double fEnvNoteOffSample { -1.0e18 };
     int    activeKey { 60 };
     bool   keyHeld { false };
+
+    // Always-running sample clock. The transport playhead freezes while stopped,
+    // so live/preview filter-envelope timing runs on this clock instead.
+    std::atomic<int64> renderClock { 0 };
+    std::atomic<bool> fEnvUseRenderClock { false };
+
+    // Scope ring buffer (mono). Torn reads are fine — it's only a visualizer.
+    static constexpr int scopeSize = 2048; // power of two
+    std::array<float, scopeSize> scopeData {};
+    std::atomic<int> scopeWritePos { 0 };
+    std::atomic<float> outputLevel { 0.0f };
 
     // LFO phase (0..1)
     float lfoPhase { 0.0f };
